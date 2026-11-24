@@ -280,17 +280,18 @@ class SystemTaskTests(TaskManagerTestNode):
             self.assertEqual(wait_result.status, GoalStatus.STATUS_ABORTED)
             self.assertEqual(wait_result.result.task_status, TaskStatus.CANCELED)
 
-        with self.subTest("Input duration is negative - Wait indefinitely"):
-            goal_handle = self.start_wait_task(duration=-1.0, task_id="wait_negative")
-            self.wait_for_task_start("wait_negative")
+        for case, duration, task_id in (("negative", -1.0, "wait_negative"),):
+            with self.subTest(f"Input duration is {case} - Wait indefinitely"):
+                goal_handle = self.start_wait_task(duration=duration, task_id=task_id)
+                self.wait_for_task_start(task_id)
 
-            # Cancel the task to not wait for an eternity
-            cancel_response = self.execute_cancel_task(task_ids=["wait_negative"])
-            wait_result = goal_handle.get_result()
+                # Cancel the task to not wait for an eternity
+                cancel_response = self.execute_cancel_task(task_ids=[task_id])
+                wait_result = goal_handle.get_result()
 
-            self.assertEqual(cancel_response.status, GoalStatus.STATUS_SUCCEEDED)
-            self.assertEqual(wait_result.result.task_status, TaskStatus.DONE)
-            self.assertEqual(wait_result.result.task_result, json.dumps({}))
+                self.assertEqual(cancel_response.status, GoalStatus.STATUS_SUCCEEDED)
+                self.assertEqual(wait_result.result.task_status, TaskStatus.DONE)
+                self.assertEqual(wait_result.result.task_result, json.dumps({}))
 
         with self.subTest("Input duration is zero - Do not wait"):
             goal_handle = self.start_wait_task(duration=0.0, task_id="wait_no_wait")
