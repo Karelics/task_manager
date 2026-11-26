@@ -14,9 +14,11 @@
 #   limitations under the License.
 #  ------------------------------------------------------------------
 
+import dataclasses
 import threading
 import unittest
 from time import sleep
+from unittest.mock import Mock
 
 # ROS
 import rclpy
@@ -241,6 +243,42 @@ class TestActionTaskClient(unittest.TestCase):
 
         client._goal_done.wait(timeout=10)
         self.assertEqual(client.task_details.status, TaskStatus.DONE)
+
+    def _pause_client_of_server_that_finishes_on_cancel(self, on_cancel: str) -> tuple[ActionTaskClient, Mock]:
+        """Pauses a running task whose server finishes the goal ("succeed" or "abort") when it is cancelled.
+
+        The goal is long enough that it cannot finish on its own before the pause-cancel arrives.
+        :return: The task client, and a mock registered as its done-callback.
+        """
+        action_name = f"fibonacci_{on_cancel}_on_cancel"
+        create_fib_action_server(self._node, action_name, on_cancel=on_cancel)
+        task_specs = dataclasses.replace(self._task_specs, task_name=action_name, topic=f"/{action_name}")
+        client = ActionTaskClient(self._node, self._task_details, task_specs, action_clients={})
+        done_callback = Mock()
+        client.register_done_callback(done_callback)
+
+        client.start_task_async(Fibonacci.Goal(order=30))
+        sleep(0.2)  # Let the goal get into execution before pausing it
+        client.pause_task()
+        return client, done_callback
+
+    @unittest.expectedFailure
+    def test_b1_pause_succeed_on_cancel_server_is_paused(self):
+        """A server that succeeds when cancelled is still paused: the task is PAUSED and not reported as finished."""
+        client, done_callback = self._pause_client_of_server_that_finishes_on_cancel("succeed")
+
+        self.assertEqual(client.task_details.status, TaskStatus.PAUSED)
+        self.assertFalse(client.goal_done)
+        done_callback.assert_not_called()
+
+    @unittest.expectedFailure
+    def test_b1_pause_abort_on_cancel_server_is_paused(self):
+        """A server that aborts when cancelled is still paused: the task is PAUSED and not reported as finished."""
+        client, done_callback = self._pause_client_of_server_that_finishes_on_cancel("abort")
+
+        self.assertEqual(client.task_details.status, TaskStatus.PAUSED)
+        self.assertFalse(client.goal_done)
+        done_callback.assert_not_called()
 
     def test_resume_without_pause_is_noop(self):
         """Resuming a task that was never paused does not affect it."""
