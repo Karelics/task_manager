@@ -207,13 +207,12 @@ class TestParallelTaskExecutor(TaskManagerTestNode):
         Testing the case where task is allowed to continue after cancel and new task is started. The first task should
         be in progress on the time of checking and the second one should be done.
         """
-        self.task_manager_node.known_tasks["fibonacci"].require_finish_on_parallel_cancel = False
-        self.task_manager_node.known_tasks["fibonacci"].cancel_timeout = 1.0
+        self.task_manager_node.known_tasks["fibonacci_slow_cancel"].require_finish_on_parallel_cancel = False
+        self.task_manager_node.known_tasks["fibonacci_slow_cancel"].cancel_timeout = 1.0
 
         goal1 = PerformInParallel.Goal(
             subtasks=[
-                # Values over 50 will cause the server to sleep for a bit, simulating a slow canceling action server
-                SubtaskGoal(task_id="fib", task_name="fibonacci", task_data='{"order": 55}'),
+                SubtaskGoal(task_id="fib", task_name="fibonacci_slow_cancel", task_data='{"order": 30}'),
                 SubtaskGoal(task_id="wait", task_name="system/wait", task_data='{"duration": 30.0}'),
             ]
         )
