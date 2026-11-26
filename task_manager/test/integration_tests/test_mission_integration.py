@@ -397,9 +397,8 @@ class MissionTests(TaskManagerTestNode):
                             PerformInParallel.Goal(
                                 subtasks=[
                                     SubtaskGoal(task_id="fast", task_name="fibonacci", task_data='{"order": 30}'),
-                                    # Order over 50 -> action server takes 3 seconds to cancel
                                     SubtaskGoal(
-                                        task_id="slow", task_name="fibonacci_cancel_on_stop", task_data='{"order": 60}'
+                                        task_id="slow", task_name="fibonacci_slow_cancel", task_data='{"order": 30}'
                                     ),
                                 ]
                             )
@@ -409,7 +408,7 @@ class MissionTests(TaskManagerTestNode):
             ]
         )
         # The slow task is allowed to continue after the parallel cancel, like the robot's recording task
-        self.task_manager_node.known_tasks["fibonacci_cancel_on_stop"].require_finish_on_parallel_cancel = False
+        self.task_manager_node.known_tasks["fibonacci_slow_cancel"].require_finish_on_parallel_cancel = False
         # Scaled down robot values: mission 5s (TaskSpecs default), parallel task 6s
         self.task_manager_node.known_tasks["system/mission"].cancel_timeout = 2.0
         self.task_manager_node.known_tasks["system/perform_in_parallel"].cancel_timeout = 2.4
@@ -427,7 +426,7 @@ class MissionTests(TaskManagerTestNode):
 
         # The slow action server is still canceling the goal in the background. Wait for it to finish, so that it
         # doesn't try to publish its status after the nodes have been destroyed in tearDown.
-        slow_server = self.test_tasks_node.fib_cancel_on_stop_server
+        slow_server = self.test_tasks_node.fib_slow_cancel
         start = time.time()
         while any(goal_handle.is_active for goal_handle in list(slow_server._goal_handles.values())):
             self.assertLess(time.time() - start, 5.0, "Slow action server did not finish canceling")

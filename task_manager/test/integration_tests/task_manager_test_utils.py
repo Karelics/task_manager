@@ -56,7 +56,7 @@ from task_manager.task_specs import TaskServerType, TaskSpecs
 TASK_TOPIC_PREFIX = "/test/task"
 
 # Seconds the "slow" mock servers take: to end a goal after accepting a cancel, and to answer a goal request
-SLOW_CANCEL_DELAY = 1.0
+SLOW_CANCEL_DELAY = 3.0
 SLOW_ACCEPT_DELAY = 1.0
 
 
@@ -84,7 +84,7 @@ class TaskManagerTestNode(unittest.TestCase):
         params.add_fibonacci_task(task_name="fibonacci_non_cancelable", cancel_on_stop=True)
         params.add_fibonacci_task(task_name="fibonacci_succeed_on_cancel")
         params.add_fibonacci_task(task_name="fibonacci_abort_on_cancel")
-        params.add_fibonacci_task(task_name="fibonacci_slow_cancel")
+        params.add_fibonacci_task(task_name="fibonacci_slow_cancel", cancel_on_stop=True)
         params.add_fibonacci_task(task_name="fibonacci_slow_accept")
         params.add_service_task_add_two_ints(task_name="add_two_ints", blocking=True)
         params.add_service_task_add_two_ints(task_name="add_two_ints_non_blocking", blocking=False)
