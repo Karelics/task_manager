@@ -55,6 +55,10 @@ from task_manager.task_specs import TaskServerType, TaskSpecs
 
 TASK_TOPIC_PREFIX = "/test/task"
 
+# Seconds the "slow" mock servers take: to end a goal after accepting a cancel, and to answer a goal request
+SLOW_CANCEL_DELAY = 1.0
+SLOW_ACCEPT_DELAY = 1.0
+
 
 class TaskManagerTestNode(unittest.TestCase):
     """Sets up a spinning node and test tasks for the tests that require them."""
@@ -78,6 +82,10 @@ class TaskManagerTestNode(unittest.TestCase):
         params.add_fibonacci_task(task_name="fibonacci_blocking_2", blocking=True)
         params.add_fibonacci_task(task_name="fibonacci_cancel_on_stop", cancel_on_stop=True)
         params.add_fibonacci_task(task_name="fibonacci_non_cancelable", cancel_on_stop=True)
+        params.add_fibonacci_task(task_name="fibonacci_succeed_on_cancel")
+        params.add_fibonacci_task(task_name="fibonacci_abort_on_cancel")
+        params.add_fibonacci_task(task_name="fibonacci_slow_cancel")
+        params.add_fibonacci_task(task_name="fibonacci_slow_accept")
         params.add_service_task_add_two_ints(task_name="add_two_ints", blocking=True)
         params.add_service_task_add_two_ints(task_name="add_two_ints_non_blocking", blocking=False)
 
@@ -271,7 +279,7 @@ class TaskManagerTestNode(unittest.TestCase):
         return self._start_task(parallel_task_goal)
 
 
-class TestTasksNode(Node):
+class TestTasksNode(Node):  # pylint: disable=too-many-instance-attributes
     """Launches test action servers, each with different behavior or task configuration."""
 
     def __init__(self) -> None:
@@ -282,6 +290,18 @@ class TestTasksNode(Node):
         self.fib_blocking_server_2 = create_fib_action_server(node=self, action_name="fibonacci_blocking_2")
         self.fib_cancel_on_stop_server = create_fib_action_server(node=self, action_name="fibonacci_cancel_on_stop")
         self.fib_non_cancelable = create_fib_action_server(node=self, action_name="fibonacci_non_cancelable")
+        self.fib_succeed_on_cancel = create_fib_action_server(
+            node=self, action_name="fibonacci_succeed_on_cancel", on_cancel="succeed"
+        )
+        self.fib_abort_on_cancel = create_fib_action_server(
+            node=self, action_name="fibonacci_abort_on_cancel", on_cancel="abort"
+        )
+        self.fib_slow_cancel = create_fib_action_server(
+            node=self, action_name="fibonacci_slow_cancel", cancel_delay=SLOW_CANCEL_DELAY
+        )
+        self.fib_slow_accept = create_fib_action_server(
+            node=self, action_name="fibonacci_slow_accept", accept_delay=SLOW_ACCEPT_DELAY
+        )
         self.add_two_ints = create_add_two_ints_service(node=self, service_name="add_two_ints")
         self.add_two_ints_non_blocking = create_add_two_ints_service(
             node=self, service_name="add_two_ints_non_blocking"
