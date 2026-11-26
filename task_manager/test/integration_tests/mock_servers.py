@@ -40,9 +40,6 @@ def create_fib_action_server(
 
     Aborts the goal if the order is less than 0.
 
-    If the given order is greater than 50, the action server will take 3 seconds to cancel. This is to simulate a slow
-    canceling action server.
-
     :param node: Node that hosts the server.
     :param action_name: Name of the action.
     :param on_cancel: How the server ends a goal after a cancel request. "cancel" cancels it (the correct behaviour),
@@ -105,8 +102,6 @@ def _execute_cb(
                 return result
 
             if goal_handle.is_cancel_requested:
-                if request.order > 50:
-                    time.sleep(3)  # Simulate slow canceling action server
                 time.sleep(cancel_delay)
                 if on_cancel == "succeed":
                     result.sequence = feedback_msg.sequence
