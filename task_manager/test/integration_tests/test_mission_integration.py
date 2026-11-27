@@ -297,6 +297,51 @@ class MissionTests(TaskManagerTestNode):
         # Clean up - cancel the whole mission so the test doesn't wait out the full fibonacci duration
         self.execute_cancel_task([mission_id])
 
+    @unittest.expectedFailure
+    def test_b1_pause_leaf_that_succeeds_on_cancel_pauses_the_whole_group(self):
+        """Pausing a leaf of a parallel task whose server succeeds when cancelled pauses the whole group.
+
+        Currently the succeeded leaf counts as a finished task, so the parallel task cancels its sibling and finishes
+        DONE, and the Mission goes on to start the next subtask.
+        """
+        parallel_goal = PerformInParallel.Goal(
+            subtasks=[
+                SubtaskGoal(task_id="nav", task_name="fibonacci", task_data='{"order": 30}'),
+                SubtaskGoal(task_id="video", task_name="fibonacci_succeed_on_cancel", task_data='{"order": 30}'),
+            ]
+        )
+        mission_goal = Mission.Goal(
+            subtasks=[
+                SubtaskGoal(
+                    task_id="parallel",
+                    task_name="system/perform_in_parallel",
+                    task_data=json.dumps(extract_values(parallel_goal)),
+                ),
+                SubtaskGoal(task_id="dock", task_name="fibonacci", task_data='{"order": 30}'),
+            ]
+        )
+        self.start_mission(mission_goal)
+        self.wait_for_task_start("nav")
+        self.wait_for_task_start("video")
+        mission_id = self.get_task_id("system/mission")
+        try:
+            self.execute_pause_task(["video"])
+            time.sleep(1.0)  # Long enough for a Mission that is not held to move on to the next subtask
+
+            self.wait_for_task_status("video", TaskStatus.PAUSED)
+            self.wait_for_task_status("nav", TaskStatus.PAUSED)
+            self.wait_for_task_status("parallel", TaskStatus.PAUSED)
+            self.wait_for_task_status(mission_id, TaskStatus.PAUSED)
+            self.assertNotIn("dock", self._task_statuses)  # Never started
+
+            self.execute_resume_task([mission_id])
+
+            self.wait_for_task_status("video", TaskStatus.IN_PROGRESS)
+            self.wait_for_task_status("nav", TaskStatus.IN_PROGRESS)
+            self.assertNotIn("dock", self._task_statuses)  # Never started
+        finally:
+            self.execute_cancel_task([mission_id])  # Do not leave the mission running
+
     def test_mission_nested_inside_parallel_task_inside_mission_is_not_cancelled(self):
         """A system/mission subtask started by a ParallelTaskExecutor (itself a subtask of an outer Mission) must not be
         treated as a conflicting duplicate of the outer, still-running Mission.
