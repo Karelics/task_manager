@@ -22,7 +22,13 @@ container against `feat/pausing`:
 * *B1 is reproduced at client level* with a mock server that finishes on cancel. After `ActionTaskClient.pause_task()`
   the task is `DONE` if the server called `succeed()` (and `pause_task()` returns normally), and `ERROR` if it called
   `abort()` (and `pause_task()` raises `PauseTaskFailedError`). A server that calls `canceled()` ends `PAUSED`, as it
-  should. The composite-level consequences of B1 (parallel teardown, Mission continuing) were *not* reproduced.
+  should.
+* *B1 is also reproduced at composite level* with `Mission[perform_in_parallel[nav, video], dock]`, where `video` is a
+  server that succeeds on cancel and is paused by its own id. `pause_task` on `video` reports success, `video` ends
+  `DONE`, `nav` ends `CANCELED`, the parallel task ends `DONE`, and `dock` starts while the Mission shows `PAUSED`.
+  This differs from what the code reading predicted (the Mission holding before `dock`): see B1, step 6. The `dock`
+  start was seen in two spike runs. The committed test fails earlier (`video` never reaches `PAUSED`), so it does not
+  check that part yet.
 * Two threads calling `pause_task()` and then `resume_task()` at the same time on one client did not fail in a simple
   test. This does not show B2 is absent: B2 needs specific interleavings (see B2) and is still *Likely*.
 * No other bug was reproduced. B11's `rclpy` assumptions were checked afterwards (see B11): both hold, so B11 is
@@ -34,7 +40,7 @@ Each bug carries a confidence tag:
 |===
 |Tag |Meaning
 
-|*Reproduced* |Triggered in a test in the container (B1 at client level only).
+|*Reproduced* |Triggered in a test in the container (B1, at client and composite level).
 |*Certain* |Follows directly from the code paths quoted. The only open question is how often it triggers in practice.
 |*Likely* |Follows from the code but depends on timing, or on a server behaving in a particular (legal) way.
 |*Verify* |Depends on `rclpy` behaviour that has to be checked first. A repro test should come before any fix.
@@ -134,7 +140,7 @@ moving while reported paused, or the service hangs.
 |===
 |ID |Title |Severity |Confidence |Theme
 
-|B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced (client level) |T2
+|B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced |T2
 |B2 |Pause, resume, cancel and start race each other (lost resume, eaten cancel, two blocking tasks) |High |Likely |T3
 |B3 |Resume can throw out of the service callback (service hangs, group half-resumed) |High |Certain |-
 |B4 |Children started after a pause request run unpaused (startup windows) |High |Likely |T1
@@ -168,8 +174,11 @@ moving while reported paused, or the service hangs.
 . `ParallelTaskExecutor._wait_actions_done` sees a finished child and cancels the rest
   (`parallel_task_executor.py:189-192`). `navigation` is paused, so `_finish_if_paused()` ends it `CANCELED`
   (`task_client.py:272-292`).
-. `any_done` is true, so the parallel goal succeeds. The Mission holds before `dock` thanks to the flag added in
-  `4d2cc35`, but on resume it just continues to `dock`.
+. `any_done` is true, so the parallel goal succeeds. By code reading, the Mission only holds before `dock` if its pause flag is
+  already set when the parallel task returns (`Mission._wait_until_resumed`, which runs between subtasks). In the
+  composite spike, where `video` is paused by its own id, the Mission was already past the parallel task: `dock` started while
+  the Mission showed `PAUSED`. Resuming the Mission then changes nothing, because the parallel task is gone and
+  `dock` is already running.
 
 *Impact.* The robot never reaches its navigation goal and the Mission carries on as if it had. This is silent data
 loss, not an error. `4d2cc35` only fixed the symptom that the Mission continued while shown as paused.
@@ -659,8 +668,8 @@ last column.
 
 == Appendix A: test coverage gaps
 
-* No test combines a server that finishes (succeeds or aborts) on cancel with pause (B1, B9). A throwaway client-level repro written for this review
-  (not committed) confirms B1; Phase 0 should turn it into proper `expectedFailure` tests.
+* B1 has `expectedFailure` tests at client level (`test_action_task_client.py`) and composite level
+  (`test_mission_integration.py`). No test combines a server that finishes on cancel with pause for B9 yet.
 * `test_task_clients.py:116-117` covers `ERROR_GOAL_TERMINATED` and `ERROR_UNKNOWN_GOAL_ID` for cancel only (B11).
 * No concurrency tests for pause, resume, cancel and start (B2). `test_pause_thread_starvation.py` is the only
   concurrency-oriented test and covers executor starvation only.
