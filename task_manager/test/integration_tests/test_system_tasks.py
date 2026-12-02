@@ -200,6 +200,30 @@ class SystemTaskTests(TaskManagerTestNode):
         # The resumed task must still finish normally
         self.assertEqual(goal_handle_1.get_result().result.task_status, TaskStatus.DONE)
 
+    @unittest.expectedFailure
+    def test_b3_resume_is_answered_if_the_blocking_task_in_the_way_cannot_be_cancelled(self) -> None:
+        """A resume that needs to cancel a blocking task, which refuses to be cancelled, is answered and reports
+        failure.
+
+        The task that refuses to be cancelled keeps running, and the Task Manager keeps serving requests.
+        """
+        self.task_manager_node.known_tasks["fibonacci_blocking_non_cancelable"].cancel_timeout = 1.0
+        self.start_fibonacci_action_task("fibonacci_blocking", run_time_secs=30, task_id="paused")
+        self.wait_for_task_status("paused", TaskStatus.IN_PROGRESS)
+        self.execute_pause_task(task_ids=["paused"])
+        self.wait_for_task_status("paused", TaskStatus.PAUSED)
+        self.start_fibonacci_action_task("fibonacci_blocking_non_cancelable", run_time_secs=3, task_id="blocker")
+        self.wait_for_task_status("blocker", TaskStatus.IN_PROGRESS)
+
+        resume = self.start_resume_task(task_ids=["paused"])
+
+        resume_result = self.get_result_within(resume, timeout=4.0)
+        self.assertFalse(json.loads(resume_result.task_result)["success"])
+        self.assertEqual(self._task_statuses.get("blocker"), TaskStatus.IN_PROGRESS)
+        # The task that refuses to be cancelled runs to its end, and the paused one can still be cancelled
+        self.wait_for_task_status("blocker", TaskStatus.DONE, timeout=5.0)
+        self.assertEqual(self.execute_cancel_task(task_ids=["paused"]).result.task_status, TaskStatus.DONE)
+
     def test_paused_by_handling_on_pause(self):
         """When paused and if the paused_by information is provided, it should be set in the task details."""
         _goal_handle = self.start_fibonacci_action_task("fibonacci_blocking", run_time_secs=1, task_id="111")

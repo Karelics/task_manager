@@ -82,6 +82,7 @@ class TaskManagerTestNode(unittest.TestCase):  # pylint: disable=too-many-public
         params.add_fibonacci_task(task_name="fibonacci_blocking_2", blocking=True)
         params.add_fibonacci_task(task_name="fibonacci_cancel_on_stop", cancel_on_stop=True)
         params.add_fibonacci_task(task_name="fibonacci_non_cancelable", cancel_on_stop=True)
+        params.add_fibonacci_task(task_name="fibonacci_blocking_non_cancelable", blocking=True)
         params.add_fibonacci_task(task_name="fibonacci_succeed_on_cancel")
         params.add_fibonacci_task(task_name="fibonacci_abort_on_cancel")
         params.add_fibonacci_task(task_name="fibonacci_slow_cancel", cancel_on_stop=True)
@@ -315,6 +316,9 @@ class TestTasksNode(Node):  # pylint: disable=too-many-instance-attributes
         self.fib_blocking_server_2 = create_fib_action_server(node=self, action_name="fibonacci_blocking_2")
         self.fib_cancel_on_stop_server = create_fib_action_server(node=self, action_name="fibonacci_cancel_on_stop")
         self.fib_non_cancelable = create_fib_action_server(node=self, action_name="fibonacci_non_cancelable")
+        self.fib_blocking_non_cancelable = create_fib_action_server(
+            node=self, action_name="fibonacci_blocking_non_cancelable"
+        )
         self.fib_succeed_on_cancel = create_fib_action_server(
             node=self, action_name="fibonacci_succeed_on_cancel", on_cancel="succeed"
         )
@@ -336,6 +340,7 @@ class TestTasksNode(Node):  # pylint: disable=too-many-instance-attributes
         )
 
         self.fib_non_cancelable.register_cancel_callback(self._cancel_cb)
+        self.fib_blocking_non_cancelable.register_cancel_callback(self._cancel_cb)
 
     @staticmethod
     def _cancel_cb(_goal_handle):
