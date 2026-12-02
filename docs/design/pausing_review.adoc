@@ -669,7 +669,10 @@ last column.
 == Appendix A: test coverage gaps
 
 * B1 has `expectedFailure` tests at client level (`test_action_task_client.py`) and composite level
-  (`test_mission_integration.py`). No test combines a server that finishes on cancel with pause for B9 yet.
+  (`test_mission_integration.py`). B9 needs no `expectedFailure` test: the D9 behaviour already holds. An abort-on-cancel child leaves the atomic
+  sequence paused (`test_pause_with_child_aborting_on_cancel`), and a child that cancels slower than its
+  `cancel_timeout` fails the pause and ends the sequence `ERROR` (`test_pause_with_child_that_cannot_cancel_in_time_ends_error`,
+  `test_pause_fails_if_service_subtask_outlives_cancel_timeout`). These pass today and guard the behaviour.
 * `test_task_clients.py:116-117` covers `ERROR_GOAL_TERMINATED` and `ERROR_UNKNOWN_GOAL_ID` for cancel only (B11).
 * No concurrency tests for pause, resume, cancel and start (B2). `test_pause_thread_starvation.py` is the only
   concurrency-oriented test and covers executor starvation only.
