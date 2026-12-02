@@ -297,17 +297,16 @@ class MissionTests(TaskManagerTestNode):
         # Clean up - cancel the whole mission so the test doesn't wait out the full fibonacci duration
         self.execute_cancel_task([mission_id])
 
-    @unittest.expectedFailure
-    def test_b1_pause_leaf_that_succeeds_on_cancel_pauses_the_whole_group(self):
-        """Pausing a leaf of a parallel task whose server succeeds when cancelled pauses the whole group.
+    def _assert_pause_of_leaf_that_finishes_on_cancel_pauses_the_whole_group(self, video_task_name: str):
+        """Pauses the "video" leaf of Mission[Parallel[nav, video], dock], whose server finishes the goal itself when
+        cancelled.
 
-        Currently the succeeded leaf counts as a finished task, so the parallel task cancels its sibling and finishes
-        DONE, and the Mission goes on to start the next subtask.
+        The whole group must end PAUSED and the Mission must not move on to "dock"; a resume reruns both leaves.
         """
         parallel_goal = PerformInParallel.Goal(
             subtasks=[
                 SubtaskGoal(task_id="nav", task_name="fibonacci", task_data='{"order": 30}'),
-                SubtaskGoal(task_id="video", task_name="fibonacci_succeed_on_cancel", task_data='{"order": 30}'),
+                SubtaskGoal(task_id="video", task_name=video_task_name, task_data='{"order": 30}'),
             ]
         )
         mission_goal = Mission.Goal(
@@ -341,6 +340,16 @@ class MissionTests(TaskManagerTestNode):
             self.assertNotIn("dock", self._task_statuses)  # Never started
         finally:
             self.execute_cancel_task([mission_id])  # Do not leave the mission running
+
+    @unittest.expectedFailure
+    def test_b1_pause_leaf_that_succeeds_on_cancel_pauses_the_whole_group(self):
+        """B1: a server that succeeds when cancelled for a pause."""
+        self._assert_pause_of_leaf_that_finishes_on_cancel_pauses_the_whole_group("fibonacci_succeed_on_cancel")
+
+    @unittest.expectedFailure
+    def test_b1_pause_leaf_that_aborts_on_cancel_pauses_the_whole_group(self):
+        """B1: a server that aborts when cancelled for a pause."""
+        self._assert_pause_of_leaf_that_finishes_on_cancel_pauses_the_whole_group("fibonacci_abort_on_cancel")
 
     def test_mission_nested_inside_parallel_task_inside_mission_is_not_cancelled(self):
         """A system/mission subtask started by a ParallelTaskExecutor (itself a subtask of an outer Mission) must not be
