@@ -61,6 +61,27 @@ class TestPauseConflicts(TaskManagerTestNode):
         finally:
             self.execute_cancel_task(["mission"])
 
+    @unittest.expectedFailure
+    def test_b10_resuming_a_task_cancels_a_running_task_of_the_same_type(self):
+        """Resuming a paused task cancels a task of the same type that was started while it was paused.
+
+        A task that is not reentrant must not run twice at once, however the second one came to be running.
+        """
+        self.start_fibonacci_action_task(task_name="fibonacci", run_time_secs=30, task_id="paused")
+        self.wait_for_task_status("paused", TaskStatus.IN_PROGRESS)
+        try:
+            self.execute_pause_task(["paused"])
+            self.wait_for_task_status("paused", TaskStatus.PAUSED)
+            self.start_fibonacci_action_task(task_name="fibonacci", run_time_secs=30, task_id="started")
+            self.wait_for_task_status("started", TaskStatus.IN_PROGRESS)
+
+            self.execute_resume_task(["paused"])
+
+            self.wait_for_task_status("started", TaskStatus.CANCELED, timeout=3.0)
+            self.wait_for_task_status("paused", TaskStatus.IN_PROGRESS)
+        finally:
+            self.execute_cancel_task(["paused", "started"])
+
 
 if __name__ == "__main__":
     unittest.main()
