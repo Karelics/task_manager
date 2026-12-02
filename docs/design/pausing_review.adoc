@@ -143,7 +143,7 @@ moving while reported paused, or the service hangs.
 |B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced |T2
 |B2 |Pause, resume, cancel and start race each other (lost resume, eaten cancel, two blocking tasks) |High |Likely |T3
 |B3 |Resume can throw out of the service callback (service hangs, group half-resumed) |High |Certain |-
-|B4 |Children started after a pause request run unpaused (startup windows) |High |Likely |T1
+|B4 |Children started after a pause request run unpaused (startup windows); masked today by `TaskManager.mutex` |High |Likely |T1
 |B5 |Unpausable members delay pausing the pausable ones (robot keeps moving) |High |Certain |-
 |B6 |A pause that times out later becomes a silent cancel; the Mission aborts |Medium |Certain |T3
 |B7 |A failed pause leaves composites flagged as paused |Medium |Certain |T1, T5
@@ -292,6 +292,13 @@ and addressed while starting. See L2.
 
 *Test.* Mock server with a slow goal acceptance (for example 2 s), pause during it, assert the subtask ends up paused
 or never starts.
+
+*Phase 0 check: not reproducible today.* Every task start goes through `TaskManager.mutex`, including the start of the
+`system/pause_task` and `system/cancel_task` requests themselves (`task_manager_node.py:294`), and the mutex is held
+while `start_task_async` waits for the slow accept. A pause or cancel therefore waits until the task is registered and
+then finds it. Tests with `fibonacci_slow_accept` (Mission, parallel task, cancel by id) pass today, and fail when the
+mutex is removed. The bug becomes real in Phase 2, step 4, which removes the mutex (TC2), so register-before-start has to
+land in the same step. The tests are in `test_pause_startup_windows.py` as guards, not `expectedFailure`.
 
 === B5. Unpausable members delay pausing the pausable ones
 
@@ -681,7 +688,7 @@ last column.
 * Other concurrency tests: none. `test_pause_thread_starvation.py` is the only
   concurrency-oriented test and covers executor starvation only.
 * `test_composite_resolution.py` (738 lines) works with mocks and exercises resolution in isolation. It does not cover
-  startup windows (B4), stale ids (B13) or a failing leaf (B3, B7).
+  stale ids (B13) or a failing leaf (B3, B7). Startup windows (B4) are covered by `test_pause_startup_windows.py`.
 * No test for resume conflicting with a running same-type or blocking task (B10).
 
 === Gaps found while filling coverage (not pausing-related)
