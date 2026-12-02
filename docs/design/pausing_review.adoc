@@ -432,6 +432,11 @@ noticed. In the latter case the parallel task is cancelled right before succeedi
 (`_cancel_remaining_tasks_and_get_results` ends `canceled()` whenever a cancel was requested,
 `parallel_task_executor.py:211-214`).
 
+*Test.* No Phase 0 repro: the window is too short to force deterministically and a test of the resolution functions would
+be deleted with them. The test is written with the fix. A refactor-stable assertion: after a pause that lands once all
+children of a parallel task have finished, plus a resume, the task ends `DONE` and every child server received exactly one
+goal. Cover the window with a sweep of pause offsets, and check on the unfixed code that it hits the window reliably.
+
 === B13. Stale child ids and scan-based parent lookup
 
 `_subtasks_per_mission` and AtomicSequence `_current_child` keep the id of the *finished* child until the next child
