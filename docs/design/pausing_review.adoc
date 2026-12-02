@@ -674,7 +674,11 @@ last column.
   `cancel_timeout` fails the pause and ends the sequence `ERROR` (`test_pause_with_child_that_cannot_cancel_in_time_ends_error`,
   `test_pause_fails_if_service_subtask_outlives_cancel_timeout`). These pass today and guard the behaviour.
 * `test_task_clients.py:116-117` covers `ERROR_GOAL_TERMINATED` and `ERROR_UNKNOWN_GOAL_ID` for cancel only (B11).
-* No concurrency tests for pause, resume, cancel and start (B2). `test_pause_thread_starvation.py` is the only
+* B2 and B14 have `expectedFailure` tests in `test_pause_races.py` (lost resume, cancel during pause, resume of a
+  blocking task against a blocking start, cancel during resume), forced with the slow mock servers instead of a
+  repeat loop. A second pause during a pause is not a bug: the service serialises same-type requests and the second one
+  finds the task `PAUSED`. The window between `pause_done.set()` and `paused = True` has no deterministic test.
+* Other concurrency tests: none. `test_pause_thread_starvation.py` is the only
   concurrency-oriented test and covers executor starvation only.
 * `test_composite_resolution.py` (738 lines) works with mocks and exercises resolution in isolation. It does not cover
   startup windows (B4), stale ids (B13) or a failing leaf (B3, B7).
