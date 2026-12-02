@@ -66,9 +66,9 @@ class TestActionTaskClient(unittest.TestCase):
         """Test normal execution of the goal_done_cb."""
         task_client = get_action_task_client("task_1")
         task_client.register_done_callback(self._done_cb)
-        goal_future = make_goal_future(GoalStatus.STATUS_SUCCEEDED, [0, 1])
+        result_future = make_result_future(GoalStatus.STATUS_SUCCEEDED, [0, 1])
 
-        task_client._goal_done_cb(goal_future)
+        task_client._goal_done_cb(result_future)
 
         self.assertTrue(self.cb_called)
         self.assertEqual(task_client.task_details.status, TaskStatus.DONE)
@@ -83,9 +83,9 @@ class TestActionTaskClient(unittest.TestCase):
         """Test goal_done_cb when the goal status is not valid."""
         task_client = get_action_task_client("task_1")
         task_client.register_done_callback(self._done_cb)
-        goal_future = make_goal_future(-1)
+        result_future = make_result_future(-1)
 
-        task_client._goal_done_cb(goal_future)
+        task_client._goal_done_cb(result_future)
 
         self.assertTrue(self.cb_called)
         self.assertEqual(task_client.task_details.status, TaskStatus.ERROR)
@@ -191,8 +191,8 @@ class TestActionTaskClient(unittest.TestCase):
         task_client._goal_handle = Mock()
 
         def goal_finishes():
-            goal_future = make_goal_future(goal_status, [0, 1])
-            task_client._goal_done_cb(goal_future)
+            result_future = make_result_future(goal_status, [0, 1])
+            task_client._goal_done_cb(result_future)
 
         start = time.monotonic()
         try:
@@ -225,9 +225,9 @@ class TestActionTaskClient(unittest.TestCase):
         """A goal finishing normally, without a pause in progress, must not touch the pause_done event."""
         task_client = get_action_task_client("task_1")
         pause_done = task_client._pause_state.pause_done
-        goal_future = make_goal_future(GoalStatus.STATUS_SUCCEEDED, [0, 1])
+        result_future = make_result_future(GoalStatus.STATUS_SUCCEEDED, [0, 1])
 
-        task_client._goal_done_cb(goal_future)
+        task_client._goal_done_cb(result_future)
 
         self.assertTrue(task_client.goal_done)
         self.assertFalse(pause_done.is_set())
@@ -237,9 +237,9 @@ class TestActionTaskClient(unittest.TestCase):
         task_client = get_action_task_client("task_1")
         task_client.register_done_callback(self._done_cb)
         task_client._pause_state.pausing = True
-        goal_future = make_goal_future(GoalStatus.STATUS_CANCELED, [0, 1, 1])
+        result_future = make_result_future(GoalStatus.STATUS_CANCELED, [0, 1, 1])
 
-        task_client._goal_done_cb(goal_future)
+        task_client._goal_done_cb(result_future)
 
         self.assertTrue(task_client._pause_state.pause_done.is_set())
         self.assertFalse(self.cb_called)
@@ -264,9 +264,9 @@ class TestActionTaskClient(unittest.TestCase):
             with self.subTest(name):
                 task_client = get_concat_action_task_client(result_concat_fields=concat_fields)
                 task_client._pause_state.paused_results = [Fibonacci.Result(sequence=seq) for seq in paused_segments]
-                goal_future = make_goal_future(GoalStatus.STATUS_SUCCEEDED, final_segment)
+                result_future = make_result_future(GoalStatus.STATUS_SUCCEEDED, final_segment)
 
-                task_client._goal_done_cb(goal_future)
+                task_client._goal_done_cb(result_future)
 
                 self.assertEqual(task_client.task_details.status, TaskStatus.DONE)
                 self.assertEqual(extract_values(task_client.task_details.result), {"sequence": expected_sequence})
@@ -377,13 +377,13 @@ def get_action_task_client(
     )
 
 
-def make_goal_future(status: int, sequence: list[int] | None = None) -> Future:
+def make_result_future(status: int, sequence: list[int] | None = None) -> Future:
     """Finished get-result future of a Fibonacci goal, in the form ActionTaskClient._goal_done_cb receives it."""
-    goal_future = Future(executor=Mock())
-    goal_future._result = Fibonacci.Impl.GetResultService.Response(
+    result_future = Future(executor=Mock())
+    result_future._result = Fibonacci.Impl.GetResultService.Response(
         status=status, result=Fibonacci.Result(sequence=sequence or [])
     )
-    return goal_future
+    return result_future
 
 
 def get_concat_action_task_client(result_concat_fields) -> ActionTaskClient:
