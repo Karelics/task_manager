@@ -15,16 +15,14 @@
 #  ------------------------------------------------------------------
 
 
-import json
 import time
 import unittest
 
 # Thirdparty
-from rosbridge_library.internal.message_conversion import extract_values
 from task_manager_test_utils import SLOW_ACCEPT_DELAY, TaskManagerTestNode, create_fibonacci_task_goal
 
 # Task Manager messages
-from task_manager_msgs.action import ExecuteTask, Mission, PerformInParallel
+from task_manager_msgs.action import Mission
 from task_manager_msgs.msg import SubtaskGoal, TaskStatus
 
 
@@ -41,17 +39,6 @@ class TestPauseStartupWindows(TaskManagerTestNode):
 
     # Time to wait after the request, long enough for a task that is not held back to finish starting
     SETTLE_TIME = SLOW_ACCEPT_DELAY + 0.7
-
-    def _start_parallel(self, subtasks: list[SubtaskGoal], task_id: str):
-        goal = PerformInParallel.Goal(subtasks=subtasks)
-        return self._start_task(
-            ExecuteTask.Goal(
-                task_name="system/perform_in_parallel",
-                task_id=task_id,
-                task_data=json.dumps(extract_values(goal)),
-                source="",
-            )
-        )
 
     def test_pause_of_mission_while_subtask_is_starting_holds_the_subtask(self):
         """Pausing a Mission while its subtask is starting keeps the subtask from running, and resuming runs it."""
@@ -80,7 +67,7 @@ class TestPauseStartupWindows(TaskManagerTestNode):
     def test_pause_of_parallel_task_while_child_is_starting_holds_the_child(self):
         """Pausing a parallel task while one of its children is starting keeps that child from running, and resuming
         runs it."""
-        self._start_parallel(
+        self.start_parallel_task(
             [
                 SubtaskGoal(task_id="fast", task_name="fibonacci", task_data='{"order": 30}'),
                 SubtaskGoal(task_id="slow", task_name="fibonacci_slow_accept", task_data='{"order": 30}'),
