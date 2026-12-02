@@ -272,6 +272,13 @@ The `KeyError` is at least caught in `service_cb` but reports the whole request 
 
 *Test.* Unit test with a blocking task whose `cancel_task` raises.
 
+*Phase 0 check: reproduced.* `test_b3_...` in `integration_tests/test_system_tasks.py` (paused blocking task, a blocking
+task that refuses to cancel, resume) shows that the resume request is never answered. Nothing else is served afterwards
+either: the task that refuses to cancel never finishes, although it needs 3 s. This fits the exception leaving the
+service callback and ending the executor's `spin()`, so the whole Task Manager stops serving, not only the service. That
+is not confirmed in the executor code. The test is an integration test through the public API, because the controller
+extraction in Phase 2 moves the calls a unit test would mock.
+
 === B4. Children started after a pause request run unpaused
 
 Pause only acts on children that are *active at the moment of the snapshot*. The flag does not stop new ones.
