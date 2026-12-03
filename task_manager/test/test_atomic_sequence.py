@@ -49,6 +49,16 @@ def result_with(status):
     return ExecuteTask.Result(task_status=status, task_result="{}")
 
 
+def finish_with(status, cancel_requested):
+    """Fake execute_task_cb that sets the atomic sequence's cancel request flag and returns a result with status."""
+
+    def execute_task(_goal, goal_handle):
+        goal_handle.is_cancel_requested = cancel_requested
+        return result_with(status)
+
+    return execute_task
+
+
 class AtomicSequenceUnittest(unittest.TestCase):
     """Unittests for AtomicSequence Task."""
 
@@ -176,6 +186,7 @@ class AtomicSequenceUnittest(unittest.TestCase):
         the subtask is skippable, so that a pause is not mistaken for a failure or a skip. Only a subtask that could not
         be cancelled (still IN_PROGRESS) aborts the atomic sequence, so that a failed pause is not reported as success.
         """
+        # pylint: disable=duplicate-code
         cases = [
             # (subtask status, allow_skipping, cancel requested, expected goal handle call, expected skipped)
             (TaskStatus.DONE, False, False, "succeed", False),
@@ -195,24 +206,21 @@ class AtomicSequenceUnittest(unittest.TestCase):
             (TaskStatus.IN_PROGRESS, False, True, "abort", False),
             (TaskStatus.IN_PROGRESS, True, True, "abort", False),
         ]
+        # pylint: enable=duplicate-code
         for subtask_status, allow_skipping, cancel_requested, expected_call, expected_skipped in cases:
             with self.subTest(status=subtask_status, allow_skipping=allow_skipping, cancel_requested=cancel_requested):
 
-                def execute_task(_goal, goal_handle):
-                    goal_handle.is_cancel_requested = cancel_requested
-                    return result_with(subtask_status)
-
-                self.atomic_sequence.execute_task_cb.side_effect = execute_task
+                self.atomic_sequence.execute_task_cb.side_effect = finish_with(subtask_status, cancel_requested)
                 goal_handle = make_goal_handle([subtask("a", allow_skipping=allow_skipping)])
 
                 result = self.atomic_sequence.execute_cb(goal_handle)
 
                 for call in ("succeed", "abort", "canceled"):
-                    mock = getattr(goal_handle, call)
+                    call_mock = getattr(goal_handle, call)
                     if call == expected_call:
-                        mock.assert_called_once()
+                        call_mock.assert_called_once()
                     else:
-                        mock.assert_not_called()
+                        call_mock.assert_not_called()
                 self.assertEqual(result.results[0].task_status, subtask_status)
                 self.assertEqual(result.results[0].skipped, expected_skipped)
 

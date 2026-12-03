@@ -39,6 +39,8 @@ from task_manager.task_specs import TaskServerType, TaskSpecs
 class TestWaitForTaskFinish(unittest.TestCase):
     """Unit tests for TaskManager._wait_for_task_finish."""
 
+    # pylint: disable=protected-access
+
     @patch("task_manager.task_manager_node.rclpy.ok", return_value=True)
     def test_finished_task_returns_status_and_result(self, _mock_ok):
         """A finished task returns its status and its result as JSON."""
