@@ -22,10 +22,17 @@ container against `feat/pausing`:
 * *B1 is reproduced at client level* with a mock server that finishes on cancel. After `ActionTaskClient.pause_task()`
   the task is `DONE` if the server called `succeed()` (and `pause_task()` returns normally), and `ERROR` if it called
   `abort()` (and `pause_task()` raises `PauseTaskFailedError`). A server that calls `canceled()` ends `PAUSED`, as it
-  should. The composite-level consequences of B1 (parallel teardown, Mission continuing) were *not* reproduced.
+  should.
+* *B1 is also reproduced at composite level* with `Mission[perform_in_parallel[nav, video], dock]`, where `video` is a
+  server that succeeds on cancel and is paused by its own id. `pause_task` on `video` reports success, `video` ends
+  `DONE`, `nav` ends `CANCELED`, the parallel task ends `DONE`, and `dock` starts while the Mission shows `PAUSED`.
+  This differs from what the code reading predicted (the Mission holding before `dock`): see B1, step 6. The `dock`
+  start was seen in two spike runs. The committed test fails earlier (`video` never reaches `PAUSED`), so it does not
+  check that part yet.
 * Two threads calling `pause_task()` and then `resume_task()` at the same time on one client did not fail in a simple
   test. This does not show B2 is absent: B2 needs specific interleavings (see B2) and is still *Likely*.
-* No other bug was reproduced. B11 in particular is still *Verify*.
+* No other bug was reproduced. B11's `rclpy` assumptions were checked afterwards (see B11): both hold, so B11 is
+  *Certain*.
 
 Each bug carries a confidence tag:
 
@@ -33,7 +40,7 @@ Each bug carries a confidence tag:
 |===
 |Tag |Meaning
 
-|*Reproduced* |Triggered in a test in the container (B1 at client level only).
+|*Reproduced* |Triggered in a test in the container (B1, at client and composite level).
 |*Certain* |Follows directly from the code paths quoted. The only open question is how often it triggers in practice.
 |*Likely* |Follows from the code but depends on timing, or on a server behaving in a particular (legal) way.
 |*Verify* |Depends on `rclpy` behaviour that has to be checked first. A repro test should come before any fix.
@@ -133,7 +140,7 @@ moving while reported paused, or the service hangs.
 |===
 |ID |Title |Severity |Confidence |Theme
 
-|B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced (client level) |T2
+|B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced |T2
 |B2 |Pause, resume, cancel and start race each other (lost resume, eaten cancel, two blocking tasks) |High |Likely |T3
 |B3 |Resume can throw out of the service callback (service hangs, group half-resumed) |High |Certain |-
 |B4 |Children started after a pause request run unpaused (startup windows) |High |Likely |T1
@@ -143,7 +150,7 @@ moving while reported paused, or the service hangs.
 |B8 |A new `perform_in_parallel` preempts a paused one |Medium |Certain |-
 |B9 |A pause inside an AtomicSequence can abort the whole Mission |Medium |Certain |T2
 |B10 |Resume bypasses same-type conflict resolution; subtask ids of a paused unit are not reserved |Medium |Certain |-
-|B11 |Pause of a terminated or unknown goal is reported as PAUSED, the real result is dropped |Medium |Verify |T2
+|B11 |Pause of a terminated or unknown goal is reported as PAUSED, the real result is dropped |Medium |Certain |T2
 |B12 |A composite with no active children is paused as if it were a leaf |Low-Medium |Likely |T1
 |B13 |Stale child ids and scan-based parent lookup misroute pause and resume |Low-Medium |Likely |T4
 |B14 |Resume leaves a window with no goal handle (up to 20 s) |Low-Medium |Certain |T3
@@ -167,8 +174,11 @@ moving while reported paused, or the service hangs.
 . `ParallelTaskExecutor._wait_actions_done` sees a finished child and cancels the rest
   (`parallel_task_executor.py:189-192`). `navigation` is paused, so `_finish_if_paused()` ends it `CANCELED`
   (`task_client.py:272-292`).
-. `any_done` is true, so the parallel goal succeeds. The Mission holds before `dock` thanks to the flag added in
-  `4d2cc35`, but on resume it just continues to `dock`.
+. `any_done` is true, so the parallel goal succeeds. By code reading, the Mission only holds before `dock` if its pause flag is
+  already set when the parallel task returns (`Mission._wait_until_resumed`, which runs between subtasks). In the
+  composite spike, where `video` is paused by its own id, the Mission was already past the parallel task: `dock` started while
+  the Mission showed `PAUSED`. Resuming the Mission then changes nothing, because the parallel task is gone and
+  `dock` is already running.
 
 *Impact.* The robot never reaches its navigation goal and the Mission carries on as if it had. This is silent data
 loss, not an error. `4d2cc35` only fixed the symptom that the Mission continued while shown as paused.
@@ -387,9 +397,21 @@ resume cancels the running task, as a start does (<<decisions,D7>>).
 `self._result_future.cancel()` (`task_client.py:329-340`). That makes `_goal_done_cb` run with a cancelled future. During
 a pause, `_canceled_result()` returns `True` for a cancelled future, so the call is treated as a successful pause
 (`task_client.py:436-444`) although the goal may have *succeeded* in the meantime: the real result is dropped and a
-resume runs the finished task again. *Verify* first that rclpy's `Future.cancel()` invokes done callbacks (believed
-yes), and that the cancel response can overtake the result response. `test_task_clients.py:116-117` covers these return
-codes only for cancel, not for pause.
+resume runs the finished task again. `test_task_clients.py:116-117` covers these return codes only for cancel, not for
+pause.
+
+*Checked (Phase 0 spike, `rclpy` Humble, pure client and server without the Task Manager).*
+
+* `Future.cancel()` runs the done callbacks: the cancelled future reports `cancelled() == True`, `done() == False` and
+  `result() is None`, and its callbacks are called. `test_cancel_task_when_server_no_longer_knows_the_goal` relies on
+  it.
+* The cancel response can overtake the result response, deterministically. The action server marks a goal terminal at
+  `succeed()`, `abort()` or `canceled()`, but sends the result response only after the execute callback returns. A
+  cancel that arrives in between gets `ERROR_GOAL_TERMINATED` at once, while the goal's result future is still pending.
+  With a server that keeps running for 0.5 s after `succeed()`, a cancel sent 0.1 s later gave `GOAL_TERMINATED` with
+  the result future not done, in 5 of 5 runs, and the goal's final status was `SUCCEEDED`. With a server that returns
+  right after `succeed()`, the result was always already done when the cancel response was processed (0 of 186
+  `GOAL_TERMINATED` responses), so the race needs an execute callback that lingers after it finishes the goal.
 
 *Fix.* In the pause path, `GOAL_TERMINATED` means "wait for the real result", not "paused".
 
@@ -469,7 +491,7 @@ Write the failing tests first, so that each later change is proven. Add to `inte
 
 Then one failing test per bug in the catalogue, named `test_b<N>_<what>` after the bug id and marked
 `@unittest.expectedFailure` (the harness is `unittest`, so not `xfail`). Run the loop-style race tests (B2) with
-a repeat count so flakiness is visible. Verify the `rclpy` assumption of B11 here.
+a repeat count so flakiness is visible. The `rclpy` assumptions of B11 were verified (see B11).
 
 Make sure we have tests for all the TaskManager features.
 
@@ -646,8 +668,11 @@ last column.
 
 == Appendix A: test coverage gaps
 
-* No test combines a server that finishes (succeeds or aborts) on cancel with pause (B1, B9). A throwaway client-level repro written for this review
-  (not committed) confirms B1; Phase 0 should turn it into proper `expectedFailure` tests.
+* B1 has `expectedFailure` tests at client level (`test_action_task_client.py`) and composite level
+  (`test_mission_integration.py`). B9 needs no `expectedFailure` test: the D9 behaviour already holds. An abort-on-cancel child leaves the atomic
+  sequence paused (`test_pause_with_child_aborting_on_cancel`), and a child that cancels slower than its
+  `cancel_timeout` fails the pause and ends the sequence `ERROR` (`test_pause_with_child_that_cannot_cancel_in_time_ends_error`,
+  `test_pause_fails_if_service_subtask_outlives_cancel_timeout`). These pass today and guard the behaviour.
 * `test_task_clients.py:116-117` covers `ERROR_GOAL_TERMINATED` and `ERROR_UNKNOWN_GOAL_ID` for cancel only (B11).
 * No concurrency tests for pause, resume, cancel and start (B2). `test_pause_thread_starvation.py` is the only
   concurrency-oriented test and covers executor starvation only.
