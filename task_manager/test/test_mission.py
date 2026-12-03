@@ -263,6 +263,7 @@ class MissionUnittest(unittest.TestCase):
         All combinations of subtask status, allow_skipping, and mission cancel requested are tested and the expected
         outcome for the mission is verified, as well as the recorded status of the last subtask.
         """
+        # pylint: disable=duplicate-code
         cases = [
             # (subtask status, allow_skipping, mission cancel requested, expected goal handle call, expected skipped)
             (TaskStatus.DONE, False, False, "succeed", False),
@@ -279,6 +280,7 @@ class MissionUnittest(unittest.TestCase):
             (TaskStatus.CANCELED, False, True, "canceled", False),
             (TaskStatus.CANCELED, True, True, "canceled", False),
         ]
+        # pylint: enable=duplicate-code
         for subtask_status, allow_skipping, cancel_requested, expected_call, expected_skipped in cases:
             with self.subTest(status=subtask_status, allow_skipping=allow_skipping, cancel_requested=cancel_requested):
                 request = MissionAction.Goal(
@@ -297,11 +299,11 @@ class MissionUnittest(unittest.TestCase):
                 result = self.mission.execute_cb(goal_handle=mock_goal_handle)
 
                 for call in ("succeed", "abort", "canceled"):
-                    mock = getattr(mock_goal_handle, call)
+                    call_mock = getattr(mock_goal_handle, call)
                     if call == expected_call:
-                        mock.assert_called_once()
+                        call_mock.assert_called_once()
                     else:
-                        mock.assert_not_called()
+                        call_mock.assert_not_called()
                 self.assertEqual(result.mission_results[0].task_status, subtask_status)
                 self.assertEqual(result.mission_results[0].skipped, expected_skipped)
 
@@ -348,7 +350,7 @@ class MissionUnittest(unittest.TestCase):
         )
         mock_goal_handle = Mock(request=request, goal_id=Mock(uuid=[0] * 16), is_cancel_requested=False)
 
-        def execute_task(_goal, handle):
+        def execute_task(_goal, _handle):
             return ExecuteTask.Result(task_status=TaskStatus.ERROR, task_result="{}")
 
         self.mission.execute_task_cb.side_effect = execute_task
