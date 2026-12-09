@@ -30,9 +30,18 @@ container against `feat/pausing`:
   start was seen in two spike runs. The committed test fails earlier (`video` never reaches `PAUSED`), so it does not
   check that part yet.
 * Two threads calling `pause_task()` and then `resume_task()` at the same time on one client did not fail in a simple
-  test. This does not show B2 is absent: B2 needs specific interleavings (see B2) and is still *Likely*.
-* No other bug was reproduced. B11's `rclpy` assumptions were checked afterwards (see B11): both hold, so B11 is
-  *Certain*.
+  test. B2 needs specific interleavings, which the slow mock servers force (see the Phase 0 result below).
+
+*Phase 0 result.* The full suite in the container gives 240 passed and 17 `expectedFailure`. 16 of the 17 reproduce a
+pausing bug (B1: 4, B2: 3, B3: 1, B5: 1, B6: 1, B7: 1, B8: 1, B10: 1, B11: 2, B14: 1); the 17th
+(`test_allow_skipping_all_fail`) is a Mission skipping bug that is not part of this review. Not reproduced:
+
+* *B4:* masked by `TaskManager.mutex` (see B4). Three guard tests pass today and fail when the mutex is removed.
+* *B9:* the behaviour already matches D9, so there is no failing test; guard tests pass today (see Appendix A).
+* *B12:* no repro, the window is too short to force. The test is written with the fix (see B12).
+* *B10* is reproduced for the same-type half only; the subtask-id half (B10b) is deferred until it is decided what the
+  intended behaviour is.
+* *B13, B15, B16* are not covered in Phase 0 (they depend on `parent_id`, Phase 3).
 
 Each bug carries a confidence tag:
 
@@ -40,7 +49,7 @@ Each bug carries a confidence tag:
 |===
 |Tag |Meaning
 
-|*Reproduced* |Triggered in a test in the container (B1, at client and composite level).
+|*Reproduced* |Triggered in a test in the container: an `expectedFailure` test that fails at the bug (Phase 0 gate).
 |*Certain* |Follows directly from the code paths quoted. The only open question is how often it triggers in practice.
 |*Likely* |Follows from the code but depends on timing, or on a server behaving in a particular (legal) way.
 |*Verify* |Depends on `rclpy` behaviour that has to be checked first. A repro test should come before any fix.
@@ -141,19 +150,19 @@ moving while reported paused, or the service hangs.
 |ID |Title |Severity |Confidence |Theme
 
 |B1 |A server that succeeds or aborts on cancel is not paused; the rest of a parallel task is torn down (reported case) |High |Reproduced |T2
-|B2 |Pause, resume, cancel and start race each other (lost resume, eaten cancel, two blocking tasks) |High |Likely |T3
-|B3 |Resume can throw out of the service callback (service hangs, group half-resumed) |High |Certain |-
+|B2 |Pause, resume, cancel and start race each other (lost resume, eaten cancel, two blocking tasks) |High |Reproduced |T3
+|B3 |Resume can throw out of the service callback (service hangs, group half-resumed) |High |Reproduced |-
 |B4 |Children started after a pause request run unpaused (startup windows); masked today by `TaskManager.mutex` |High |Likely |T1
-|B5 |Unpausable members delay pausing the pausable ones (robot keeps moving) |High |Certain |-
-|B6 |A pause that times out later becomes a silent cancel; the Mission aborts |Medium |Certain |T3
-|B7 |A failed pause leaves composites flagged as paused |Medium |Certain |T1, T5
-|B8 |A new `perform_in_parallel` preempts a paused one |Medium |Certain |-
+|B5 |Unpausable members delay pausing the pausable ones (robot keeps moving) |High |Reproduced |-
+|B6 |A pause that times out later becomes a silent cancel; the Mission aborts |Medium |Reproduced |T3
+|B7 |A failed pause leaves composites flagged as paused |Medium |Reproduced |T1, T5
+|B8 |A new `perform_in_parallel` preempts a paused one |Medium |Reproduced |-
 |B9 |A pause inside an AtomicSequence can abort the whole Mission |Medium |Certain |T2
-|B10 |Resume bypasses same-type conflict resolution; subtask ids of a paused unit are not reserved |Medium |Certain |-
-|B11 |Pause of a terminated or unknown goal is reported as PAUSED, the real result is dropped |Medium |Certain |T2
+|B10 |Resume bypasses same-type conflict resolution; subtask ids of a paused unit are not reserved |Medium |Reproduced (same-type half) |-
+|B11 |Pause of a terminated or unknown goal is reported as PAUSED, the real result is dropped |Medium |Reproduced (mock level) |T2
 |B12 |A composite with no active children is paused as if it were a leaf |Low-Medium |Likely |T1
 |B13 |Stale child ids and scan-based parent lookup misroute pause and resume |Low-Medium |Likely |T4
-|B14 |Resume leaves a window with no goal handle (up to 20 s) |Low-Medium |Certain |T3
+|B14 |Resume leaves a window with no goal handle (up to 20 s) |Low-Medium |Reproduced |T3
 |B15 |Composite status can be stale, and `paused_by` is not shown for composites |Low |Certain |T5
 |B16 |Smaller issues (see list) |Low |Certain |-
 |===
@@ -271,6 +280,13 @@ The `KeyError` is at least caught in `service_cb` but reports the whole request 
 `finally`. Small and safe, can be done first.
 
 *Test.* Unit test with a blocking task whose `cancel_task` raises.
+
+*Phase 0 check: reproduced.* `test_b3_...` in `integration_tests/test_system_tasks.py` (paused blocking task, a blocking
+task that refuses to cancel, resume) shows that the resume request is never answered. Nothing else is served afterwards
+either: the task that refuses to cancel never finishes, although it needs 3 s. This fits the exception leaving the
+service callback and ending the executor's `spin()`, so the whole Task Manager stops serving, not only the service. That
+is not confirmed in the executor code. The test is an integration test through the public API, because the controller
+extraction in Phase 2 moves the calls a unit test would mock.
 
 === B4. Children started after a pause request run unpaused
 
@@ -431,6 +447,11 @@ a parallel task, in the up to 100 ms window in which all children have finished 
 noticed. In the latter case the parallel task is cancelled right before succeeding and a resume re-runs finished work
 (`_cancel_remaining_tasks_and_get_results` ends `canceled()` whenever a cancel was requested,
 `parallel_task_executor.py:211-214`).
+
+*Test.* No Phase 0 repro: the window is too short to force deterministically and a test of the resolution functions would
+be deleted with them. The test is written with the fix. A refactor-stable assertion: after a pause that lands once all
+children of a parallel task have finished, plus a resume, the task ends `DONE` and every child server received exactly one
+goal. Cover the window with a sweep of pause offsets, and check on the unfixed code that it hits the window reliably.
 
 === B13. Stale child ids and scan-based parent lookup
 
