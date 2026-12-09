@@ -60,7 +60,7 @@ SLOW_CANCEL_DELAY = 3.0
 SLOW_ACCEPT_DELAY = 1.0
 
 
-class TaskManagerTestNode(unittest.TestCase):
+class TaskManagerTestNode(unittest.TestCase):  # pylint: disable=too-many-public-methods
     """Sets up a spinning node and test tasks for the tests that require them."""
 
     # num_threads defaults to CPU core count. In GitHub Action pipelines, there are only 2 CPU cores available,
@@ -86,6 +86,7 @@ class TaskManagerTestNode(unittest.TestCase):
         params.add_fibonacci_task(task_name="fibonacci_abort_on_cancel")
         params.add_fibonacci_task(task_name="fibonacci_slow_cancel", cancel_on_stop=True)
         params.add_fibonacci_task(task_name="fibonacci_slow_accept")
+        params.add_fibonacci_task(task_name="fibonacci_slow_accept_blocking", blocking=True)
         params.add_service_task_add_two_ints(task_name="add_two_ints", blocking=True)
         params.add_service_task_add_two_ints(task_name="add_two_ints_non_blocking", blocking=False)
 
@@ -225,34 +226,44 @@ class TaskManagerTestNode(unittest.TestCase):
         goal_handle = self._start_task(goal=goal)
         return goal_handle.get_result()
 
-    def execute_cancel_task(self, task_ids: list[str]) -> ExecuteTask.Result:
-        """Calls system/cancel_task with given task IDs."""
+    def start_cancel_task(self, task_ids: list[str]) -> ClientGoalHandle:
+        """Starts system/cancel_task with given task IDs and returns at once, without waiting for the result."""
         cancel_goal = CancelTasks.Request()
         cancel_goal.cancelled_tasks = task_ids
         task_data = json.dumps(extract_values(cancel_goal))
-        goal = ExecuteTask.Goal(task_name="system/cancel_task", task_data=task_data, source="")
-        goal_handle = self._start_task(goal=goal)
-        return goal_handle.get_result()
+        return self._start_task(ExecuteTask.Goal(task_name="system/cancel_task", task_data=task_data, source=""))
 
-    def execute_pause_task(self, task_ids: list[str], paused_by: str | None = None) -> ExecuteTask.Result:
-        """Calls system/pause_task with given task IDs."""
+    def start_pause_task(self, task_ids: list[str], paused_by: str | None = None) -> ClientGoalHandle:
+        """Starts system/pause_task with given task IDs and returns at once, without waiting for the result."""
         pause_goal = PauseTasks.Request()
         pause_goal.paused_tasks = task_ids
         if paused_by:
             pause_goal.paused_by = paused_by
         task_data = json.dumps(extract_values(pause_goal))
-        goal = ExecuteTask.Goal(task_name="system/pause_task", task_data=task_data, source="")
-        goal_handle = self._start_task(goal=goal)
-        return goal_handle.get_result()
+        return self._start_task(ExecuteTask.Goal(task_name="system/pause_task", task_data=task_data, source=""))
 
-    def execute_resume_task(self, task_ids: list[str]) -> ExecuteTask.Result:
-        """Calls system/resume_task with given task IDs."""
+    def start_resume_task(self, task_ids: list[str]) -> ClientGoalHandle:
+        """Starts system/resume_task with given task IDs and returns at once, without waiting for the result."""
         resume_goal = ResumeTasks.Request()
         resume_goal.resumed_tasks = task_ids
         task_data = json.dumps(extract_values(resume_goal))
-        goal = ExecuteTask.Goal(task_name="system/resume_task", task_data=task_data, source="")
-        goal_handle = self._start_task(goal=goal)
-        return goal_handle.get_result()
+        return self._start_task(ExecuteTask.Goal(task_name="system/resume_task", task_data=task_data, source=""))
+
+    def execute_cancel_task(self, task_ids: list[str]) -> ExecuteTask.Result:
+        """Calls system/cancel_task with given task IDs."""
+        return self.start_cancel_task(task_ids).get_result()
+
+    def execute_pause_task(self, task_ids: list[str], paused_by: str | None = None) -> ExecuteTask.Result:
+        """Calls system/pause_task with given task IDs."""
+        return self.start_pause_task(task_ids, paused_by).get_result()
+
+    def execute_resume_task(self, task_ids: list[str]) -> ExecuteTask.Result:
+        """Calls system/resume_task with given task IDs."""
+        return self.start_resume_task(task_ids).get_result()
+
+    def get_result_within(self, goal_handle: ClientGoalHandle, timeout: float = 10.0) -> ExecuteTask.Result:
+        """Waits for the result of a goal that was started without waiting, for example by start_pause_task()."""
+        return self._get_response(goal_handle.get_result_async(), timeout=timeout).result
 
     def execute_wait_task(self, duration: float) -> ExecuteTask.Result:
         """Calls system/wait with given  time."""
@@ -301,6 +312,9 @@ class TestTasksNode(Node):  # pylint: disable=too-many-instance-attributes
         )
         self.fib_slow_accept = create_fib_action_server(
             node=self, action_name="fibonacci_slow_accept", accept_delay=SLOW_ACCEPT_DELAY
+        )
+        self.fib_slow_accept_blocking = create_fib_action_server(
+            node=self, action_name="fibonacci_slow_accept_blocking", accept_delay=SLOW_ACCEPT_DELAY
         )
         self.add_two_ints = create_add_two_ints_service(node=self, service_name="add_two_ints")
         self.add_two_ints_non_blocking = create_add_two_ints_service(

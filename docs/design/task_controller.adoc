@@ -290,6 +290,18 @@ FINISHED --> [*]
 |`cancel` |Start cancelling |*Cancel wins* (TC3): stop waiting for the pause, cancel the goal |Finish as `CANCELED` directly |Cancel the new goal once it has a handle (B14) |Join, same result |No-op success (already gone)
 |===
 
+*Open cells.* The table says what happens to the task when a request overtakes a pause or resume in flight, but not what
+the overtaken request itself returns. Candidates: failure (the operation did not happen, D9), or success (the same as a
+pause that lost to the task finishing on its own). Agree one rule for all of these cases:
+
+* a `pause` overtaken by a `cancel` in `PAUSING`: checked by `test_b2_cancel_during_pause_wins`;
+* a `resume` overtaken by a `cancel` in `RESUMING`: checked by `test_b14_cancel_during_resume_cancels_the_task`;
+* a `resume` cancelled by a conflicting blocking start (or the other way round, a start cancelled by the resume, TC4):
+  checked by `test_b2_resume_of_blocking_task_and_start_of_another_do_not_run_together`.
+
+Until then these tests check only that the overtaken request ends (and, for the first two, that the task ends
+`CANCELED`).
+
 The rule behind the table: *at most one control operation runs per task, a second caller either joins it or waits
 behind it, and cancel always wins* (TC3). Every cell is a single decision that a test can pin.
 
