@@ -151,8 +151,8 @@ class WaitTask(SystemTask):  # pylint: disable=too-few-public-methods
         duration_in_seconds = goal_handle.request.duration
         start_time = self._node.get_clock().now()
 
-        # Wait indefinitely if duration is 0.0
-        if duration_in_seconds <= 0.0:
+        # Wait indefinitely if duration is negative
+        if duration_in_seconds < 0.0:
             loop_time = 0.1
             end_time = Time(nanoseconds=2**63 - 1, clock_type=ClockType.ROS_TIME)
         else:
