@@ -40,6 +40,9 @@ def create_fib_action_server(
 
     Aborts the goal if the order is less than 0.
 
+    The returned server has a `cancel_request_times` list with the `time.monotonic()` of every cancel request it
+    received.
+
     :param node: Node that hosts the server.
     :param action_name: Name of the action.
     :param on_cancel: How the server ends a goal after a cancel request. "cancel" cancels it (the correct behaviour),
@@ -50,15 +53,18 @@ def create_fib_action_server(
     """
     if on_cancel not in ("cancel", "succeed", "abort"):
         raise ValueError(f"Unknown on_cancel: {on_cancel}")
-    return ActionServer(
+    cancel_request_times: list[float] = []
+    server = ActionServer(
         node=node,
         action_type=Fibonacci,
         action_name=action_name,
         execute_callback=functools.partial(_execute_cb, on_cancel=on_cancel, cancel_delay=cancel_delay),
         goal_callback=functools.partial(_goal_cb, accept_delay=accept_delay),
-        cancel_callback=_cancel_cb,
+        cancel_callback=functools.partial(_cancel_cb, cancel_request_times=cancel_request_times),
         callback_group=ReentrantCallbackGroup(),
     )
+    server.cancel_request_times = cancel_request_times
+    return server
 
 
 def _goal_cb(_goal_request, accept_delay: float) -> GoalResponse:
@@ -66,7 +72,8 @@ def _goal_cb(_goal_request, accept_delay: float) -> GoalResponse:
     return GoalResponse.ACCEPT
 
 
-def _cancel_cb(_goal_handle):
+def _cancel_cb(_goal_handle, cancel_request_times: list[float]) -> CancelResponse:
+    cancel_request_times.append(time.monotonic())
     return CancelResponse.ACCEPT
 
 
