@@ -353,6 +353,25 @@ class AtomicSequenceTests(TaskManagerTestNode):
         self.assertEqual(self.nav_server.goals_received, 0)
         self.wait_until(lambda: "svc1" not in self._active_clients())  # Let the service call finish before teardown
 
+    def test_pause_with_child_that_cannot_cancel_in_time_ends_error(self):
+        """Pausing an atomic sequence whose child cancels slower than its cancel_timeout reports the failed pause and
+        ends the sequence ERROR (D9), instead of leaving it looking paused or cancelled."""
+        self.task_manager_node.known_tasks["fibonacci_slow_cancel"].cancel_timeout = 1.0
+        mission_handle = self._start_mission(
+            [atomic_sequence_subtask("c1", [subtask("slow1", "fibonacci_slow_cancel", run_time_tenths=50)])]
+        )
+        self.wait_for_task_status("slow1", TaskStatus.IN_PROGRESS)
+        mission_id = self.get_task_id("system/mission")
+
+        pause_response = self.execute_pause_task(["c1"])
+
+        self.assertEqual(json.loads(pause_response.result.task_result)["success"], False)
+        self.wait_for_task_status("c1", TaskStatus.ERROR)
+        self.assertEqual(self._task_statuses.get("c1"), TaskStatus.ERROR)
+        self.assertNotEqual(self._task_statuses.get(mission_id), TaskStatus.PAUSED)
+        self.assertEqual(mission_handle.get_result().status, GoalStatus.STATUS_ABORTED)
+        self.wait_until(lambda: "slow1" not in self._active_clients(), timeout=8.0)
+
     def test_stop_while_paused(self):
         """System/stop while an atomic sequence is paused cancels it and its mission, leaving nothing active."""
         mission_handle = self._start_mission(self._two_pair_mission())
