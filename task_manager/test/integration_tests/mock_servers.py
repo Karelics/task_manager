@@ -14,11 +14,12 @@
 #   limitations under the License.
 #  ------------------------------------------------------------------
 
+import functools
 import time
 
 # ROS
 import rclpy
-from rclpy.action.server import ActionServer, CancelResponse, ServerGoalHandle
+from rclpy.action.server import ActionServer, CancelResponse, GoalResponse, ServerGoalHandle
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.node import Node
 from rclpy.service import Service
@@ -28,29 +29,50 @@ from example_interfaces.action import Fibonacci
 from example_interfaces.srv import AddTwoInts
 
 
-def create_fib_action_server(node: Node, action_name: str) -> ActionServer:
+def create_fib_action_server(
+    node: Node,
+    action_name: str,
+    on_cancel: str = "cancel",
+    cancel_delay: float = 0.0,
+    accept_delay: float = 0.0,
+) -> ActionServer:
     """Action server that execution time depends on the given Fibonacci goal.
 
     Aborts the goal if the order is less than 0.
 
-    If the given order is greater than 50, the action server will take 3 seconds to cancel. This is to simulate a slow
-    canceling action server.
+    :param node: Node that hosts the server.
+    :param action_name: Name of the action.
+    :param on_cancel: How the server ends a goal after a cancel request. "cancel" cancels it (the correct behaviour),
+        "succeed" succeeds it with the sequence computed so far, and "abort" aborts it.
+    :param cancel_delay: Seconds between the server accepting a cancel request and ending the goal.
+    :param accept_delay: Seconds the server takes to answer a goal request, delaying the goal response to the client.
+    :raises ValueError: If on_cancel is not one of ["cancel", "succeed", "abort"].
     """
+    if on_cancel not in ("cancel", "succeed", "abort"):
+        raise ValueError(f"Unknown on_cancel: {on_cancel}")
     return ActionServer(
         node=node,
         action_type=Fibonacci,
         action_name=action_name,
-        execute_callback=_execute_cb,
+        execute_callback=functools.partial(_execute_cb, on_cancel=on_cancel, cancel_delay=cancel_delay),
+        goal_callback=functools.partial(_goal_cb, accept_delay=accept_delay),
         cancel_callback=_cancel_cb,
         callback_group=ReentrantCallbackGroup(),
     )
+
+
+def _goal_cb(_goal_request, accept_delay: float) -> GoalResponse:
+    time.sleep(accept_delay)
+    return GoalResponse.ACCEPT
 
 
 def _cancel_cb(_goal_handle):
     return CancelResponse.ACCEPT
 
 
-def _execute_cb(goal_handle: ServerGoalHandle) -> Fibonacci.Result:
+def _execute_cb(
+    goal_handle: ServerGoalHandle, on_cancel: str = "cancel", cancel_delay: float = 0.0
+) -> Fibonacci.Result:
     """Implementation of the fibonacci action server."""
     request = goal_handle.request
     result = Fibonacci.Result()
@@ -80,9 +102,14 @@ def _execute_cb(goal_handle: ServerGoalHandle) -> Fibonacci.Result:
                 return result
 
             if goal_handle.is_cancel_requested:
-                if request.order > 50:
-                    time.sleep(3)  # Simulate slow canceling action server
-                goal_handle.canceled()
+                time.sleep(cancel_delay)
+                if on_cancel == "succeed":
+                    result.sequence = feedback_msg.sequence
+                    goal_handle.succeed()
+                elif on_cancel == "abort":
+                    goal_handle.abort()
+                else:
+                    goal_handle.canceled()
                 return result
             time.sleep(1 / 100)
 
