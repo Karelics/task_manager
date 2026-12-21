@@ -243,6 +243,63 @@ class TestActionTaskClient(unittest.TestCase):
             self._pause_with_goal_finishing_on_its_own(GoalStatus.STATUS_ABORTED)
         self.assertTrue(self.cb_called)
 
+    def _pause_task_whose_goal_terminated_before_the_cancel(self, final_status: int) -> ActionTaskClient:
+        """Task client for a goal that had already finished on the server when the pause-cancel arrived.
+
+        The cancel response is ERROR_GOAL_TERMINATED, and the goal's real result (with final_status) only reaches the
+        client a little later, as happens when the server's execute callback is still running after it finished the
+        goal.
+        """
+        task_client = get_concat_action_task_client(result_concat_fields=[])
+        task_client.task_specs.cancel_timeout = 5.0
+        task_client.register_done_callback(self._done_cb)
+
+        cancel_response = Future()
+        cancel_response.set_result(CancelGoal.Response(return_code=CancelGoal.Response.ERROR_GOAL_TERMINATED))
+        task_client._goal_handle = Mock(
+            status=GoalStatus.STATUS_EXECUTING, cancel_goal_async=Mock(return_value=cancel_response)
+        )
+        task_client._result_future = Future()
+        task_client._result_future.add_done_callback(task_client._goal_done_cb)
+
+        real_result = Fibonacci.Impl.GetResultService.Response(
+            status=final_status, result=Fibonacci.Result(sequence=[0, 1])
+        )
+        timer = threading.Timer(0.2, task_client._result_future.set_result, args=(real_result,))
+        self.addCleanup(timer.cancel)
+        timer.start()
+        return task_client
+
+    @unittest.expectedFailure
+    def test_b11_pause_waits_for_the_real_result_if_the_goal_already_succeeded(self):
+        """A cancel response saying the goal had already terminated is not a pause: the real result must not be dropped.
+
+        The goal succeeded before the pause-cancel arrived, so the task ends DONE with that result, like any goal that
+        finishes on its own before it can be paused, and is not reported as PAUSED.
+        """
+        task_client = self._pause_task_whose_goal_terminated_before_the_cancel(GoalStatus.STATUS_SUCCEEDED)
+
+        task_client.pause_task()
+
+        self.assertFalse(task_client._pause_state.paused)
+        self.assertTrue(task_client.goal_done)
+        self.assertEqual(task_client.task_details.status, TaskStatus.DONE)
+        self.assertEqual(extract_values(task_client.task_details.result), {"sequence": [0, 1]})
+        self.assertTrue(self.cb_called)
+
+    @unittest.expectedFailure
+    def test_b11_pause_fails_if_the_goal_already_aborted(self):
+        """Same as above for a goal that had aborted: the pause fails, and the task ends ERROR with its real result."""
+        task_client = self._pause_task_whose_goal_terminated_before_the_cancel(GoalStatus.STATUS_ABORTED)
+
+        with self.assertRaises(PauseTaskFailedError):
+            task_client.pause_task()
+
+        self.assertFalse(task_client._pause_state.paused)
+        self.assertTrue(task_client.goal_done)
+        self.assertEqual(task_client.task_details.status, TaskStatus.ERROR)
+        self.assertTrue(self.cb_called)
+
     def test_goal_done_cb_does_not_set_pause_done_without_pause(self):
         """A goal finishing normally, without a pause in progress, must not touch the pause_done event."""
         task_client = get_action_task_client("task_1")
