@@ -40,6 +40,9 @@ def create_fib_action_server(
 
     Aborts the goal if the order is less than 0.
 
+    The returned server has `goal_request_times` and `cancel_request_times` lists with the `time.monotonic()` of every
+    goal request and cancel request it received. A goal request is recorded when it arrives, before `accept_delay`.
+
     :param node: Node that hosts the server.
     :param action_name: Name of the action.
     :param on_cancel: How the server ends a goal after a cancel request. "cancel" cancels it (the correct behaviour),
@@ -50,23 +53,30 @@ def create_fib_action_server(
     """
     if on_cancel not in ("cancel", "succeed", "abort"):
         raise ValueError(f"Unknown on_cancel: {on_cancel}")
-    return ActionServer(
+    goal_request_times: list[float] = []
+    cancel_request_times: list[float] = []
+    server = ActionServer(
         node=node,
         action_type=Fibonacci,
         action_name=action_name,
         execute_callback=functools.partial(_execute_cb, on_cancel=on_cancel, cancel_delay=cancel_delay),
-        goal_callback=functools.partial(_goal_cb, accept_delay=accept_delay),
-        cancel_callback=_cancel_cb,
+        goal_callback=functools.partial(_goal_cb, accept_delay=accept_delay, goal_request_times=goal_request_times),
+        cancel_callback=functools.partial(_cancel_cb, cancel_request_times=cancel_request_times),
         callback_group=ReentrantCallbackGroup(),
     )
+    server.goal_request_times = goal_request_times
+    server.cancel_request_times = cancel_request_times
+    return server
 
 
-def _goal_cb(_goal_request, accept_delay: float) -> GoalResponse:
+def _goal_cb(_goal_request, accept_delay: float, goal_request_times: list[float]) -> GoalResponse:
+    goal_request_times.append(time.monotonic())
     time.sleep(accept_delay)
     return GoalResponse.ACCEPT
 
 
-def _cancel_cb(_goal_handle):
+def _cancel_cb(_goal_handle, cancel_request_times: list[float]) -> CancelResponse:
+    cancel_request_times.append(time.monotonic())
     return CancelResponse.ACCEPT
 
 
